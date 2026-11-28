@@ -33,11 +33,11 @@ export default function PricingSection() {
 
         <FadeIn className="max-w-md mx-auto">
           <div className="bg-[#0f172a] rounded-2xl p-8 relative overflow-hidden">
-            <div className="flex justify-center -mt-12 mb-6">
-              <span className="inline-flex items-center bg-primary/20 text-primary text-xs font-semibold px-4 py-1.5 rounded-full">
-                Most Popular
-              </span>
-            </div>
+            // <div className="flex justify-center -mt-12 mb-6">
+            //   <span className="inline-flex items-center bg-primary/20 text-primary text-xs font-semibold px-4 py-1.5 rounded-full">
+            //     Most Popular
+            //   </span>
+            // </div>
 
             <h3 className="text-white font-display font-bold text-xl mb-1">Starter Plan</h3>
             <p className="text-gray-400 text-sm mb-6">Everything you need, nothing you don't</p>
