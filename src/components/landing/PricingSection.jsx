@@ -39,7 +39,7 @@ export default function PricingSection() {
               </span>
             </div>
 
-            // <h3 className="text-white font-display font-bold text-xl mb-1">Starter Plan</h3>
+            <h3 className="text-white font-display font-bold text-xl mb-1">Starter Plan</h3>
             <p className="text-gray-400 text-sm mb-6">Everything you need, nothing you don't</p>
 
             <div className="mb-8">
