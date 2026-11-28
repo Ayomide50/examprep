@@ -44,7 +44,7 @@ export default function PricingSection() {
 
             <div className="mb-8">
               <div className="flex items-baseline gap-0.5">
-                <span className="text-white font-display font-bold text-5xl">₦2,000</span>
+                <span className="text-white font-display font-bold text-5xl">₦2,500</span>
               </div>
               <span className="text-gray-400 text-sm">per access period</span>
             </div>
