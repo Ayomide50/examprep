@@ -37,7 +37,7 @@ export default function Profile() {
 
   const displayName = profile?.full_name || user?.full_name || "Student";
   const profileImage = profile?.profile_image;
-  const stats = levelStats(profile, profile.level);
+  const stats = levelStats(profile, profile?.level);
   const accuracy = stats.answered > 0 ? Math.round((stats.correct / stats.answered) * 100) : 0;
 
   const handleSaveName = async () => {
