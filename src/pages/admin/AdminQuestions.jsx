@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
-import { HelpCircle, Plus, Search, Pencil, Trash2, Upload, ChevronDown, FileDown } from "lucide-react";
+import { HelpCircle, Plus, Search, Pencil, Trash2, Upload, ChevronDown, FileDown, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/use-toast";
 import { formatLevel } from "@/lib/access";
+import DeleteQuestionsByCourseDialog from "@/components/admin/DeleteQuestionsByCourseDialog";
 
 const emptyForm = {
   question_text: "", course_id: "", course_code: "", option_a: "", option_b: "", option_c: "", option_d: "",
@@ -35,6 +36,7 @@ export default function AdminQuestions() {
   const [formLevel, setFormLevel] = useState("");
   const [uploadDept, setUploadDept] = useState("");
   const [uploadLevel, setUploadLevel] = useState("");
+  const [showDeleteByCourse, setShowDeleteByCourse] = useState(false);
 
   const syncCourseCount = async (courseId) => {
     if (!courseId) return;
@@ -228,6 +230,29 @@ export default function AdminQuestions() {
     return matchSearch && matchCourse && matchDept && matchLevel;
   });
 
+  // Downloads the questions currently shown (all of them when no filter is applied).
+  const handleExport = () => {
+    const headers = ["question_text", "course_code", "department", "level", "option_a", "option_b", "option_c", "option_d", "correct_answer", "explanation", "difficulty", "is_free_trial", "is_active"];
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = filtered.map((q) => {
+      const c = courseMap[q.course_id];
+      return [
+        q.question_text, q.course_code || c?.code || "", c?.department_name || "", c?.level || "",
+        q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.explanation || "",
+        q.difficulty || "medium", q.is_free_trial ? "yes" : "no", q.is_active === false ? "no" : "yes",
+      ].map(esc).join(",");
+    });
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `questions-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({ title: `${filtered.length} questions exported` });
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
@@ -243,12 +268,22 @@ export default function AdminQuestions() {
           <h1 className="font-display text-2xl md:text-3xl font-bold">Questions</h1>
           <p className="text-muted-foreground mt-1">{questions.length} total questions</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" className="rounded-full gap-2" onClick={handleDownloadTemplate}>
             <FileDown className="w-4 h-4" /> <span className="hidden sm:inline">Template</span>
           </Button>
+          <Button variant="outline" className="rounded-full gap-2" onClick={handleExport} disabled={filtered.length === 0}>
+            <Download className="w-4 h-4" /> <span className="hidden sm:inline">Download</span>
+          </Button>
           <Button variant="outline" className="rounded-full gap-2" onClick={() => setShowUpload(true)}>
             <Upload className="w-4 h-4" /> Import
+          </Button>
+          <Button
+            variant="outline"
+            className="rounded-full gap-2 text-destructive border-destructive/30 hover:bg-destructive/5 hover:text-destructive"
+            onClick={() => setShowDeleteByCourse(true)}
+          >
+            <Trash2 className="w-4 h-4" /> <span className="hidden sm:inline">Delete by Course</span>
           </Button>
           <Button className="rounded-full gap-2" onClick={() => { setEditing(null); setForm(emptyForm); setFormDept(""); setFormLevel(""); setShowForm(true); }}>
             <Plus className="w-4 h-4" /> Add Question
@@ -458,6 +493,15 @@ export default function AdminQuestions() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <DeleteQuestionsByCourseDialog
+        open={showDeleteByCourse}
+        onOpenChange={setShowDeleteByCourse}
+        courses={courses}
+        departments={departments}
+        questions={questions}
+        onDeleted={load}
+      />
     </div>
   );
 }

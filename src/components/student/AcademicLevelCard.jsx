@@ -6,9 +6,8 @@ import { fetchDepartmentLevels } from "@/lib/levels";
 import { useLevelActivations } from "@/hooks/useLevelActivations";
 import LevelStatusList from "@/components/student/LevelStatusList";
 import ChangeLevelDialog from "@/components/student/ChangeLevelDialog";
-import moment from "moment";
 
-// Current level, per-level activation status, level-change control and academic history.
+// Current level, per-level activation status and level-change control.
 export default function AcademicLevelCard({ profile, onChanged }) {
   const { activations } = useLevelActivations(profile?.user_id);
   const [levels, setLevels] = useState([]);
@@ -17,8 +16,6 @@ export default function AcademicLevelCard({ profile, onChanged }) {
   useEffect(() => {
     fetchDepartmentLevels(profile?.department_id).then(setLevels);
   }, [profile?.department_id]);
-
-  const history = Array.isArray(profile?.level_history) ? profile.level_history : [];
 
   return (
     <div className="bg-card border border-border/60 rounded-xl p-6 space-y-4">
@@ -36,21 +33,6 @@ export default function AcademicLevelCard({ profile, onChanged }) {
       </div>
 
       <LevelStatusList levels={levels} currentLevel={profile?.level} activations={activations} />
-
-      {history.length > 0 && (
-        <div className="border-t border-border pt-4">
-          <p className="text-sm font-medium mb-2">Academic History</p>
-          <ul className="space-y-1.5">
-            {[...history].reverse().map((entry, index) => (
-              <li key={index} className="text-xs text-muted-foreground">
-                {entry.previous_level ? `${formatLevel(entry.previous_level)} → ` : ""}
-                {formatLevel(entry.level)}
-                {entry.changed_date ? ` • ${moment(entry.changed_date).format("MMM D, YYYY")}` : ""}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       <ChangeLevelDialog
         profile={profile}
