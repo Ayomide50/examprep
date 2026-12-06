@@ -29,6 +29,7 @@ export default function AdminQuestions() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState("");
   const [departments, setDepartments] = useState([]);
   const [filterDept, setFilterDept] = useState("all");
   const [filterLevel, setFilterLevel] = useState("all");
@@ -119,50 +120,61 @@ export default function AdminQuestions() {
   };
 
   const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0) return;
     if (!uploadDept || !uploadLevel) {
       toast({ title: "Select department and level first", variant: "destructive" });
       return;
     }
     setUploading(true);
 
-    try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
-      const extracted = await base44.integrations.Core.ExtractDataFromUploadedFile({
-        file_url,
-        json_schema: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              question_text: { type: "string" },
-              course_code: { type: "string" },
-              option_a: { type: "string" },
-              option_b: { type: "string" },
-              option_c: { type: "string" },
-              option_d: { type: "string" },
-              correct_answer: { type: "string" },
-              explanation: { type: "string" },
-              difficulty: { type: "string" },
-            },
-          },
+    // Normalize course codes for tolerant matching (case + whitespace insensitive)
+    const normalize = (s) => (s || "").trim().toUpperCase().replace(/\s+/g, " ");
+    const courseByNorm = {};
+    courses
+      .filter((c) => c.department_id === uploadDept && c.level === uploadLevel)
+      .forEach((c) => { courseByNorm[normalize(c.code)] = c; });
+
+    const json_schema = {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          question_text: { type: "string" },
+          course_code: { type: "string" },
+          option_a: { type: "string" },
+          option_b: { type: "string" },
+          option_c: { type: "string" },
+          option_d: { type: "string" },
+          correct_answer: { type: "string" },
+          explanation: { type: "string" },
+          difficulty: { type: "string" },
         },
-      });
+      },
+    };
 
-      if (extracted.status === "success" && extracted.output) {
+    let created = 0;
+    let skipped = 0;
+    const skippedCodes = new Set();
+    const affectedCourses = new Set();
+    const failedFiles = [];
+    let importedFiles = 0;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      setUploadProgress(`Importing ${i + 1} of ${files.length}: ${file.name}`);
+      try {
+        const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file });
+        const extracted = await base44.integrations.Core.ExtractDataFromUploadedFile({ file_url: file_uri, json_schema });
+
+        if (extracted.status !== "success" || !extracted.output) {
+          failedFiles.push(file.name);
+          continue;
+        }
+
         const items = Array.isArray(extracted.output) ? extracted.output : [extracted.output];
-        // Normalize course codes for tolerant matching (case + whitespace insensitive)
-        const normalize = (s) => (s || "").trim().toUpperCase().replace(/\s+/g, " ");
-        const courseByNorm = {};
-        courses
-          .filter((c) => c.department_id === uploadDept && c.level === uploadLevel)
-          .forEach((c) => { courseByNorm[normalize(c.code)] = c; });
-
-        let created = 0;
-        let skipped = 0;
-        const skippedCodes = [];
-        const affectedCourses = new Set();
+        let fileCreated = 0;
         for (const item of items) {
           const course = courseByNorm[normalize(item.course_code)];
           if (course && item.question_text) {
@@ -176,32 +188,43 @@ export default function AdminQuestions() {
             });
             affectedCourses.add(course.id);
             created++;
+            fileCreated++;
           } else {
             skipped++;
-            if (item.course_code) skippedCodes.push(item.course_code);
+            if (item.course_code) skippedCodes.add(item.course_code);
           }
         }
-        for (const cid of affectedCourses) await syncCourseCount(cid);
-        if (created > 0) {
-          toast({ title: `${created} questions imported` });
-          load();
-        } else {
-          toast({
-            title: "No questions imported",
-            description: skippedCodes.length
-              ? `Course codes not found: ${skippedCodes.slice(0, 5).join(", ")}. Make sure they match your course codes exactly.`
-              : "Make sure each row has a question_text and course_code.",
-            variant: "destructive",
-          });
-        }
-      } else {
-        toast({ title: "Import failed", description: extracted.details || "Could not parse file", variant: "destructive" });
+        if (fileCreated > 0) importedFiles++;
+      } catch (err) {
+        failedFiles.push(file.name);
       }
-    } catch (err) {
-      toast({ title: "Upload error", description: "Please try again", variant: "destructive" });
+    }
+
+    for (const cid of affectedCourses) await syncCourseCount(cid);
+
+    if (created > 0) {
+      toast({
+        title: `${created} questions imported from ${importedFiles} file${importedFiles === 1 ? "" : "s"}`,
+        description: [
+          skipped ? `${skipped} rows skipped` : null,
+          failedFiles.length ? `Could not read: ${failedFiles.join(", ")}` : null,
+        ].filter(Boolean).join(" · ") || undefined,
+      });
+      load();
+    } else {
+      toast({
+        title: "No questions imported",
+        description: skippedCodes.size
+          ? `Course codes not found: ${[...skippedCodes].slice(0, 5).join(", ")}. Make sure they match your course codes exactly.`
+          : failedFiles.length
+            ? `Could not read: ${failedFiles.join(", ")}`
+            : "Make sure each row has a question_text and course_code.",
+        variant: "destructive",
+      });
     }
 
     setUploading(false);
+    setUploadProgress("");
     setShowUpload(false);
   };
 
@@ -461,7 +484,7 @@ export default function AdminQuestions() {
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Download the template first, fill it with your questions, then upload it. Columns: question_text, course_code, option_a, option_b, option_c, option_d, correct_answer, explanation, difficulty
+              Download the template first, fill it with your questions, then upload it. You can select several files at once — every file is read and imported together. Columns: question_text, course_code, option_a, option_b, option_c, option_d, correct_answer, explanation, difficulty
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -483,11 +506,11 @@ export default function AdminQuestions() {
                 </Select>
               </div>
             </div>
-            <Input type="file" accept=".csv,.xlsx,.xls" onChange={handleFileUpload} disabled={uploading || !uploadDept || !uploadLevel} />
+            <Input type="file" multiple accept=".csv,.xlsx,.xls" onChange={handleFileUpload} disabled={uploading || !uploadDept || !uploadLevel} />
             {uploading && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <div className="w-4 h-4 border-2 border-muted border-t-primary rounded-full animate-spin" />
-                Importing questions...
+                {uploadProgress || "Importing questions..."}
               </div>
             )}
           </div>
