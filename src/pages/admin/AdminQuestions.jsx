@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/use-toast";
 import { formatLevel } from "@/lib/access";
+import { parseCsv } from "@/lib/csv";
 import DeleteQuestionsByCourseDialog from "@/components/admin/DeleteQuestionsByCourseDialog";
 
 const emptyForm = {
@@ -161,24 +162,46 @@ export default function AdminQuestions() {
     const failedFiles = [];
     let importedFiles = 0;
 
+    const pickFields = (item) => ({
+      question_text: item.question_text,
+      course_code: item.course_code,
+      option_a: item.option_a,
+      option_b: item.option_b,
+      option_c: item.option_c,
+      option_d: item.option_d,
+      correct_answer: item.correct_answer,
+      explanation: item.explanation,
+      difficulty: item.difficulty,
+    });
+
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       setUploadProgress(`Importing ${i + 1} of ${files.length}: ${file.name}`);
       try {
-        const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file });
-        const extracted = await base44.integrations.Core.ExtractDataFromUploadedFile({ file_url: file_uri, json_schema });
+        let items = [];
+        const isCsv = /\.csv$/i.test(file.name) || file.type.includes("csv");
 
-        if (extracted.status !== "success" || !extracted.output) {
-          failedFiles.push(file.name);
-          continue;
+        if (isCsv) {
+          // CSV rows are read directly, so the file size is not limited by the extraction step.
+          items = parseCsv(await file.text()).map(pickFields);
+        } else {
+          const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file });
+          const extracted = await base44.integrations.Core.ExtractDataFromUploadedFile({ file_url: file_uri, json_schema });
+
+          if (extracted.status !== "success" || !extracted.output) {
+            failedFiles.push(file.name);
+            continue;
+          }
+
+          const output = Array.isArray(extracted.output) ? extracted.output : [extracted.output];
+          items = output.map(pickFields);
         }
 
-        const items = Array.isArray(extracted.output) ? extracted.output : [extracted.output];
-        let fileCreated = 0;
+        const toCreate = [];
         for (const item of items) {
           const course = courseByNorm[normalize(item.course_code)];
           if (course && item.question_text) {
-            await base44.entities.Question.create({
+            toCreate.push({
               ...item,
               course_id: course.id,
               correct_answer: (item.correct_answer || "A").toUpperCase().charAt(0),
@@ -187,14 +210,21 @@ export default function AdminQuestions() {
               is_free_trial: false,
             });
             affectedCourses.add(course.id);
-            created++;
-            fileCreated++;
           } else {
             skipped++;
             if (item.course_code) skippedCodes.add(item.course_code);
           }
         }
-        if (fileCreated > 0) importedFiles++;
+
+        const BATCH_SIZE = 100;
+        for (let start = 0; start < toCreate.length; start += BATCH_SIZE) {
+          const chunk = toCreate.slice(start, start + BATCH_SIZE);
+          await base44.entities.Question.bulkCreate(chunk);
+          created += chunk.length;
+          setUploadProgress(`Saving ${file.name}: ${Math.min(start + BATCH_SIZE, toCreate.length)} of ${toCreate.length} questions`);
+        }
+
+        if (toCreate.length > 0) importedFiles++;
       } catch (err) {
         failedFiles.push(file.name);
       }
